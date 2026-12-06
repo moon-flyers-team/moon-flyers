@@ -4,7 +4,7 @@
 The directory is the one `lunar_horizon_dem.py` reads, i.e. `LOLA_DEM_DIR`:
 eight `LDEM_*.IMG`/`.LBL` pairs plus `calibration.json`.
 
-    python3 backend/tools/lola_data.py verify --root ~/moon-flyers/data/lola/v1
+    BEELINK_ROOT=path/to/deploy-root python3 backend/tools/lola_data.py verify
     python3 backend/tools/lola_data.py verify --root ... --hash      # slower, also sha256
     python3 backend/tools/lola_data.py verify --root ... --no-cross-check
 
@@ -17,6 +17,7 @@ and polar terrain agreeing with the independent global tiles at 83/88 degrees.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -36,8 +37,9 @@ def sha256(path: Path) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=("verify",), help="verify an existing dataset directory")
-    parser.add_argument("--root", type=Path, default=Path.home() / "moon-flyers/data/lola/v1",
-                        help="directory holding the LDEM_*.IMG/.LBL files and calibration.json")
+    deploy_root = Path.home() / (os.environ.get("BEELINK_ROOT") or "moon-flyers")
+    parser.add_argument("--root", type=Path, default=deploy_root / "data/lola/v1",
+                        help="dataset directory (default: data/lola/v1 under the Beelink deploy root)")
     parser.add_argument("--no-cross-check", action="store_true",
                         help="skip the polar/global terrain comparison (metadata checks only)")
     parser.add_argument("--hash", action="store_true",

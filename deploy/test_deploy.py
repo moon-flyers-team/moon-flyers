@@ -1,11 +1,11 @@
 """Exercise deployment promotion and rollback without Docker or a live host."""
 
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 
 class DeploymentTests(unittest.TestCase):
@@ -54,7 +54,7 @@ printf 'smoke %s\\n' "$*" >> "$COMMAND_LOG"
         return directory
 
     def terrain_dataset(self, name: str = "dem") -> Path:
-        directory = self.home / "moon-flyers" / "data" / "lola" / "v1" / name
+        directory = self.root.parent / "data" / "lola" / "v1" / name
         directory.mkdir(parents=True)
         (directory / "calibration.json").write_text("{}\n")
         return directory
@@ -151,6 +151,43 @@ printf 'smoke %s\\n' "$*" >> "$COMMAND_LOG"
         self.assertEqual(result.returncode, 2)
         self.assertFalse(self.log.exists())
 
+    def test_nested_release_directory_is_rejected(self) -> None:
+        release = self.release("unexpected/nested")
+        result = self.run_release(release)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertFalse(self.log.exists())
+
+    def test_custom_root_resolves_relative_terrain_when_called_through_previous(self) -> None:
+        self.root = self.home / "studio_projects" / "moon-flyers-website" / "host" / "test"
+        dataset = self.terrain_dataset()
+        first = self.release("first")
+        second = self.release("second", "b" * 40)
+        self.enable_terrain(dataset.relative_to(self.root.parent))
+        result = self.run_release(first)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_release(second)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_release(self.root / "previous")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / "current").resolve(), first)
+        self.assertEqual((self.root / "previous").resolve(), second)
+        self.assertIn(f"LOLA_DATA_DIR={dataset}\n", (first / ".env").read_text())
+        self.assertFalse((self.home / "moon-flyers").exists())
+
+    def test_relative_terrain_cannot_escape_deploy_root(self) -> None:
+        release = self.release("first")
+        outside = self.home / "outside"
+        outside.mkdir()
+        (outside / "calibration.json").touch()
+        (self.root.parent / "data-link").symlink_to(outside, target_is_directory=True)
+        for path in ("../outside", "data-link"):
+            with self.subTest(path=path):
+                self.enable_terrain(path)
+                result = self.run_release(release)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("Invalid terrain-directory", result.stderr)
+                self.assertFalse(self.log.exists())
+
     def test_terrain_is_opt_in_and_absent_by_default(self) -> None:
         release = self.release("first")
         self.terrain_dataset()
@@ -215,7 +252,7 @@ printf 'smoke %s\\n' "$*" >> "$COMMAND_LOG"
 
     def test_invalid_terrain_directory_is_rejected_before_docker(self) -> None:
         release = self.release("first")
-        for value in ("relative/dem", "/does/not/exist", "/tmp/with space/dem"):
+        for value in ("", "relative/dem", "/does/not/exist", str(self.home / "with space")):
             self.enable_terrain(value)
             result = self.run_release(release)
             self.assertEqual(result.returncode, 2, value)

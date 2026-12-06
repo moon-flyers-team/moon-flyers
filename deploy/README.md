@@ -7,9 +7,9 @@ required GitHub/Tailscale protections, host/LAN isolation and abuse limits.
 
 | Event | Environment | Public URL | Loopback origin |
 | --- | --- | --- | --- |
-| Merge/push to `main` | `test` | https://moon-flyers.tail644248.ts.net:8443 | `127.0.0.1:18081` |
+| Manually run **Build and deploy to Beelink** from `main` | `test` | https://moon-flyers.tail644248.ts.net:8443 | `127.0.0.1:18081` |
 | Push a `v*` tag on a commit already in `main` | `production` | https://moon-flyers.tail644248.ts.net | `127.0.0.1:18080` |
-| Pull request targeting `main` | Build/smoke test only | None | Temporary GitHub runner |
+| Push to `main` or open a pull request targeting `main` | Build/smoke test only | None | Temporary GitHub runner |
 
 No domain purchase, Cloudflare, public SSH, self-hosted GitHub runner, or container registry is needed. HTTPS terminates at a dedicated Tailscale Funnel container. Its separate `moon-flyers` device identity gives the website a project-specific name without renaming Beelink or touching its system Tailscale daemon/SSH. GitHub's `BEELINK_HOST` remains the SSH destination; `PUBLIC_HOST` identifies the website. Both environments are **public**, including the test site; URLs are not authentication. Funnel has non-configurable bandwidth limits. A single Beelink remains a single point of failure.
 
@@ -45,7 +45,7 @@ sudo tailscale set --ssh
 
 For the public website, follow **[gateway/README.md](gateway/README.md)** to start the independent gateway Compose project and authorize its separate Tailscale device. It proxies to the app's existing loopback ports and retains its identity in a named Docker volume. Do not rename the host or enable Tailscale SSH in the gateway. No router port forwarding is needed. Existing system Funnel mappings can remain during migration; this setup does not reset or remove unrelated routes.
 
-Docker Engine and Compose v2.26+ must be available, `maxence` must be able to run Docker without sudo, and Python 3, `tar`, and `flock` must be installed. These were present during initial inspection. No deployment daemon needs installing. Release directories are created under `~/moon-flyers/` by the workflow.
+Docker Engine and Compose v2.26+ must be available, `maxence` must be able to run Docker without sudo, and Python 3, `tar`, and `flock` must be installed. These were present during initial inspection. No deployment daemon needs installing. The workflow creates releases at `<deploy-root>/<environment>/releases/<release>`. `deploy.sh` derives the roots from that layout, including when invoked through `current` or `previous`.
 
 The existing Cloudflare Tunnel service is not used or modified by this setup. Do not disable it unless you know it serves nothing else.
 
@@ -74,20 +74,20 @@ Repository variables:
 
 - `BEELINK_HOST=beelink.tail644248.ts.net`: private SSH destination (existing default).
 - `BEELINK_USER=maxence`: SSH user (existing default).
+- `BEELINK_ROOT`: deployment root, relative to the SSH user's home. Defaults to `moon-flyers` when unset. Each path component starts with an ASCII letter, digit, or underscore and may also contain dots and hyphens after the first character.
 - `PUBLIC_HOST=moon-flyers.tail644248.ts.net`: dedicated gateway's public DNS name, without scheme/port. Set this after the gateway is authorized and verified. If omitted, the workflow falls back to `BEELINK_HOST` for compatibility with the original host-based Funnel setup.
 
-Protect `main` and restrict creation/update of `v*` tags to trusted releasers. For independent approval before host access, require environment reviewers on **both test and production**, prevent self-review and disable administrator bypass where available. Without these gates, a trusted main/tag push deploys automatically; production approval alone does not protect the shared host. Do not move published tags.
+Protect `main` and restrict creation/update of `v*` tags to trusted releasers. For independent approval before host access, require environment reviewers on **both test and production**, prevent self-review and disable administrator bypass where available. Without these gates, a release tag or manual test run can deploy without independent approval. Production approval alone does not protect the shared host. Do not move published tags.
 
 The workflow's Tailscale nodes are ephemeral and log out after the job. No GitHub-stored deployment secret or separate known-hosts secret is needed: `tailscale ssh` authenticates through tailnet policy and verifies the server key through Tailscale. References: [GitHub Action OIDC configuration](https://github.com/tailscale/github-action#workload-identity-federation), [Tailscale federation](https://tailscale.com/kb/1581/workload-identity-federation).
 
-## 4. First deployment
+## 4. Deploy a release
 
 1. Complete policy, server, credentials, and environment setup before merging the workflow branch.
-2. Merge this branch into `main`. GitHub Actions builds both Linux amd64 images, starts the full stack on an isolated hosted runner, and checks the frontend, proxied backend, OpenAPI schema, and API docs.
-3. For pushes, images plus Compose/deployment scripts are packaged into a release artifact and streamed over Tailscale SSH. Beelink loads the exact images; it does not pull tags, install dependencies, or build application code.
-4. The deployment script waits for health checks and checks HTTP before updating the environment's `current` symlink. A container/HTTP failure restores the last healthy release, or stops the failed first deployment. A subsequent job on a fresh runner without Tailscale checks the public Funnel URL.
-5. Visit the test URL. The dashboard currently falls back to mock data because the backend does not yet implement `/sites` and the analysis endpoints. `/api/health` and `/api/docs` should work; this change does not add domain API behavior.
-6. To publish an approved commit from `main`:
+2. For a test deployment, open **Actions â†’ Build and deploy to Beelink â†’ Run workflow** and select `main`. Pushes to `main` only run checks.
+3. Deployment runs package the tested images and scripts and stream them over Tailscale SSH. Beelink loads the exact images without pulling tags or building code.
+4. `deploy.sh` updates `current` only after local container and HTTP checks pass. On failure it restores the prior release or stops the failed first deployment. A separate runner checks the public Funnel URL.
+5. To publish an approved commit from `main`:
 
 ```sh
 git fetch origin
@@ -120,12 +120,22 @@ distribution (3.8 GB) unpacks to exactly that, so no conversion is needed.
 Unpack or copy the files so that the directory contains all eight IMG/LBL pairs and
 `calibration.json`, then verify it:
 
+On Beelink, set `BEELINK_ROOT` in your shell to the GitHub variable's value, or leave it unset to use the default. Use `DEPLOY_ROOT` for the host commands in this guide:
+
 ```sh
-mkdir -p ~/moon-flyers/data/lola/v1
-# copy lola_dem/{*.IMG,*.LBL,calibration.json} from the unpacked archive into that directory
-cd ~/moon-flyers/src            # a checkout of this branch; needs the backend's numpy
-python3 backend/tools/lola_data.py verify --root ~/moon-flyers/data/lola/v1
+export BEELINK_ROOT=${BEELINK_ROOT:-moon-flyers}
+DEPLOY_ROOT="$HOME/$BEELINK_ROOT"
+mkdir -p "$DEPLOY_ROOT/data/lola/v1"
+# Copy the unpacked IMG, LBL and calibration.json files into that directory.
 ```
+
+From the Git checkout, with the backend dependencies installed:
+
+```sh
+python3 backend/tools/lola_data.py verify
+```
+
+Pass `--root` to verify a dataset outside `$DEPLOY_ROOT/data/lola/v1`.
 
 `verify` fails loudly instead of warning, and checks:
 
@@ -133,22 +143,20 @@ python3 backend/tools/lola_data.py verify --root ~/moon-flyers/data/lola/v1
 - 16-bit little-endian samples and `SCALING_FACTOR = 0.5` (metres above the 1 737.4 km sphere),
 - the published grid shapes and 5 m/20 m polar pixels,
 - `calibration.json` covers exactly the four polar products with valid variants,
-- polar terrain agrees with the independent global tiles at 83°/88° within 1 km. The
-  2026-11-14 archive measures **0.9–2.5 m median** (14 m worst), which confirms the
+- polar terrain agrees with the independent global tiles at 83ï¿½/88ï¿½ within 1 km. The
+  2026-11-14 archive measures **0.9ï¿½2.5 m median** (14 m worst), which confirms the
   calibration rather than merely accepting it.
 
 `--hash` also records SHA-256 over the 15.9 GB (minutes, for transfer verification).
 `--allow-any-shape` exists only for the synthetic CI fixture; never use it for real data.
 
-Delete the `.rar` once unpacked: it is not needed to serve. The dataset lives outside
-`~/moon-flyers/test`/`production`, so releases never touch it and rollbacks never move it.
+Keep the dataset outside the environment directories so deployments and rollbacks do not move it.
 
 ### Enable per environment
 
 ```sh
-printf '%s
-' "$HOME/moon-flyers/data/lola/v1" > "$HOME/moon-flyers/test/terrain-directory"
-bash ~/moon-flyers/test/current/deploy.sh test
+printf '%s\n' 'data/lola/v1' > "$DEPLOY_ROOT/test/terrain-directory"
+bash "$DEPLOY_ROOT/test/current/deploy.sh" test
 ```
 
 (`production` likewise.) `deploy.sh` snapshots the path into that release's `.env`, adds
@@ -156,9 +164,7 @@ bash ~/moon-flyers/test/current/deploy.sh test
 which is the variable the loader reads. Because the path is snapshotted per release, a rollback
 keeps using the path that release was deployed with.
 
-Disable it by removing `terrain-directory` and redeploying. A relative path, a path with
-whitespace, a directory without `calibration.json`, or a release bundle lacking
-`compose.terrain.yaml` aborts **before** Docker is touched, so the live site keeps running.
+`terrain-directory` accepts a path relative to `DEPLOY_ROOT` or an absolute path. Relative paths must resolve inside `DEPLOY_ROOT`. Whitespace, missing `calibration.json`, or a missing `compose.terrain.yaml` aborts the deploy before Docker runs. Disable terrain by removing `terrain-directory` and redeploying.
 
 At startup the backend validates the dataset (labels, sizes, calibration, polar/global agreement;
 about 0.4 s on the archive) and refuses to serve if anything fails, so a half-copied or
@@ -182,17 +188,17 @@ If Tailscale does not allow editing the identity's subject, create a replacement
 On Beelink, inspect a deployment (replace `test` with `production` when needed):
 
 ```sh
-cd ~/moon-flyers/test/current
+cd "$DEPLOY_ROOT/test/current"
 docker compose -p moon-flyers-test --env-file .env -f compose.yaml ps
 docker compose -p moon-flyers-test --env-file .env -f compose.yaml logs --tail 100
 python3 smoke-test.py http://127.0.0.1:18081
-docker compose -f ~/moon-flyers/gateway/compose.yaml exec -T funnel tailscale funnel status
+docker compose -f "$DEPLOY_ROOT/gateway/compose.yaml" exec -T funnel tailscale funnel status
 ```
 
 Manual rollback to the previous successful release, using the same health checks and lock:
 
 ```sh
-bash ~/moon-flyers/test/previous/deploy.sh test
+bash "$DEPLOY_ROOT/test/previous/deploy.sh" test
 ```
 
 Workflow artifacts expire after seven days. Beelink retains image archives, image tags, release directories, and the `current`/`previous` symlinks; there is deliberately no automatic Docker pruning that might affect other projects. Monitor disk usage and remove older, unused releases/images manually, keeping current and previous releases. Container logs rotate at 10 MB Ã— 3 files per container.
@@ -200,7 +206,7 @@ Workflow artifacts expire after seven days. Beelink retains image archives, imag
 Stop the dedicated website gateway without affecting Beelink SSH, the app containers, or the system daemon's existing Funnel mappings:
 
 ```sh
-docker compose -f ~/moon-flyers/gateway/compose.yaml stop funnel
+docker compose -f "$DEPLOY_ROOT/gateway/compose.yaml" stop funnel
 ```
 
 See [gateway/README.md](gateway/README.md) for gateway restart, state retention, and troubleshooting. Keep its identity volume out of release archives and never remove it casually: it contains device credentials.

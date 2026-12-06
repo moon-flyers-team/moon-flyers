@@ -8,7 +8,7 @@ Container hardening does not contain a malicious deployment that can change the
 Compose file or invoke Docker directly.
 
 Test and production use the same host and account. A production approval gate
-alone does not protect the host: pushes to `main` deploy test automatically.
+alone does not protect the host: a manual test deployment also grants host access.
 
 ## Controls to verify outside the repository
 
@@ -26,8 +26,8 @@ ruleset file does not activate it; a repository administrator must import it, so
 - Restrict the `test` GitHub environment to branch `main` and `production` to tags
   `v*`. For independent authorization before host access, require approval on
   **both** environments, prevent self-review, and disable administrator bypass
-  where available. Otherwise, explicitly trust everyone who can merge to main
-  with root-equivalent access to the deployment host.
+  where available. Otherwise, give root-equivalent trust to anyone who can
+  change release code, dispatch a test deployment, or publish a release tag.
 - Verify the actual Tailscale OIDC identities against `README.md`: immutable
   repository/environment subjects, matching ref/repository claims, Auth Keys
   write only, and only the CI tag. No server or Funnel tag issuance by CI.

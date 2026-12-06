@@ -57,18 +57,17 @@ Required status-check names and the GitHub Actions integration ID (15368) were
 verified against the public repository's actual main-commit check runs. Keep them
 in sync with `.github/workflows/deploy.yml`. Only the frontend, backend and
 container-build checks are required. **Do not require deployment or public-URL
-verification checks before merging:** those run after pushes, not on PRs.
+verification checks before merging:** neither runs on pull requests.
 
 These rulesets do not configure environment approvals or Tailscale. The intended
-split is: every maintainer merges self-reviewed pull requests to `main`, which
-deploys **test** without further human approval; only the sole releaser creates a
-`v*` tag, which deploys **production** from the `production` environment.
+split is: maintainers merge self-reviewed pull requests to `main` and dispatch
+**test** deployments manually from `main`. Only the sole releaser creates `v*`
+tags, which deploy **production** from the `production` environment.
 
 Environment gates override that intent, so configure them accordingly:
 
-- **`test`:** restrict deployment to branch `main`, and remove required reviewers.
-  Any required reviewer makes a test deployment wait for a human, so maintainers
-  would no longer deploy autonomously by merging.
+- **`test`:** restrict deployment to branch `main`. Required reviewers add an
+  approval step after a maintainer starts the workflow.
 - **`production`:** keep deployment restricted to `v*` tags and keep the sole
   releaser as reviewer. If self-review is prevented and that person is the only
   reviewer, their own tag release cannot be approved; either allow self-review or
