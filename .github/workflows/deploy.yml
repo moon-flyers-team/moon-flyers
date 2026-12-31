@@ -186,7 +186,8 @@ jobs:
   deploy:
     name: Deploy ${{ needs.build.outputs.target }}
     needs: build
-    if: needs.build.outputs.target != ''
+    # Off unless the repository variable DEPLOY_ENABLED is 'true'.
+    if: needs.build.outputs.target != '' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

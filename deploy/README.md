@@ -5,6 +5,8 @@ required GitHub/Tailscale protections, host/LAN isolation and abuse limits.
 
 ## Release model
 
+Deployment is off by default. The `test` and `production` rows below apply only when the repository variable `DEPLOY_ENABLED` is `true`. The switch does not replace the Tailscale credentials and environment variables in section 3.
+
 | Event | Environment | Public URL | Loopback origin |
 | --- | --- | --- | --- |
 | Manually run **Build and deploy to Beelink** from `main` | `test` | https://moon-flyers.tail644248.ts.net:8443 | `127.0.0.1:18081` |
@@ -72,6 +74,7 @@ The CI identity can create ephemeral CI-tagged nodes; it must not be able to iss
 
 Repository variables:
 
+- `DEPLOY_ENABLED`: deployment switch. Deployment runs only when the value is `true`. When it is unset or has any other value, GitHub skips the deployment and public URL jobs; tests and builds still run. Set it at repository scope, not in an environment: GitHub evaluates the job condition before it loads environment variables.
 - `BEELINK_HOST=beelink.tail644248.ts.net`: private SSH destination (existing default).
 - `BEELINK_USER=maxence`: SSH user (existing default).
 - `BEELINK_ROOT`: deployment root, relative to the SSH user's home. Defaults to `moon-flyers` when unset. Each path component starts with an ASCII letter, digit, or underscore and may also contain dots and hyphens after the first character.

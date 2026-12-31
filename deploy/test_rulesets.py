@@ -158,6 +158,10 @@ class WorkflowConsistencyTests(unittest.TestCase):
         self.assertIn('tags: ["v*"]', self.workflow)
         self.assertIn("--is-ancestor", self.workflow)
 
+    def test_deployment_requires_the_repository_switch(self) -> None:
+        deploy = self.workflow.split("\n  deploy:\n", 1)[1].split("\n  verify-public:\n", 1)[0]
+        self.assertIn("\n    if: needs.build.outputs.target != '' && vars.DEPLOY_ENABLED == 'true'\n", deploy)
+
 
 if __name__ == "__main__":
     unittest.main()
